@@ -2,487 +2,367 @@
   "use strict";
 
   const root = document.documentElement;
-  const hero = document.querySelector(".hero");
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const photos = window.TFO_PHOTOS || [];
-  const albumDialog = document.getElementById("albumDialog");
-  const photoDialog = document.getElementById("photoDialog");
-  const albumGrid = document.getElementById("albumGrid");
-  const categoryFilter = document.getElementById("categoryFilter");
-  const photoSearch = document.getElementById("photoSearch");
-  const albumCount = document.getElementById("albumCount");
-  const albumEmpty = document.getElementById("albumEmpty");
-  const loadMore = document.getElementById("loadMore");
-  const albumDrive = document.getElementById("albumDrive");
-  const fullPhoto = document.getElementById("fullPhoto");
-  const sharePhoto = document.getElementById("sharePhoto");
-  const toast = document.getElementById("toast");
   const PAGE_SIZE = 24;
-  const DRIVE_DOCUMENTATION = {
-    "DAY 1":
-      "https://drive.google.com/drive/folders/1M2yFnXW7OPHNRb9miuUFDxFhgM5SUqj_",
-    "DAY 2":
-      "https://drive.google.com/drive/folders/18kJiUraTiRTzNoCSgGoy_ARK-r0cfwEb",
-    "DAY 3":
-      "https://drive.google.com/drive/folders/1WeDSqCh32NDLk9aqE75IZaY9p2k5WWBM",
-    "DAY 4":
-      "https://drive.google.com/drive/folders/1rzLxzTgJBWZKXfbCE-nz5tZLbbTJl7o7",
-  };
-  const DRIVE_PRIZES =
-    "https://drive.google.com/drive/folders/1ROeA4fDskuL1z55AOhLka3-bzk2w-XoW";
 
-  let currentPhotos = [];
+  const photoGrid = document.getElementById("photoGrid");
+  const categorySelect = document.getElementById("categorySelect");
+  const gallerySearch = document.getElementById("gallerySearch");
+  const galleryStatus = document.getElementById("galleryStatus");
+  const resetFilterBtn = document.getElementById("resetFilterBtn");
+  const loadMoreBtn = document.getElementById("loadMoreBtn");
+  const yearPills = [...document.querySelectorAll("[data-year-filter]")];
+  const groupPills = [...document.querySelectorAll("[data-group-filter]")];
+
+  const photoDialog = document.getElementById("photoDialog");
+  const lbTag = document.getElementById("lbTag");
+  const fullPhoto = document.getElementById("fullPhoto");
+  const photoCaption = document.getElementById("photoCaption");
+  const downloadPhoto = document.getElementById("downloadPhoto");
+  const sharePhoto = document.getElementById("sharePhoto");
+  const toastEl = document.getElementById("toast");
+
+  let activeYear = "ALL";
+  let activeGroup = "ALL";
   let filteredPhotos = [];
-  let visibleCount = 0;
-  let viewerPhotos = [];
-  let photoIndex = 0;
-  let savedBodyOverflow = null;
-  let toastTimeout;
+  let renderedCount = 0;
+  let currentIndex = 0;
 
   function assetUrl(src) {
     return src.split("/").map(encodeURIComponent).join("/");
   }
 
-  function normalize(text) {
-    return String(text || "")
+  function normalize(str) {
+    return String(str || "")
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
-      .toLocaleLowerCase("id")
+      .toLowerCase()
       .trim();
   }
 
-  // Mobile navigation and persistent color theme.
-  const menuButton = document.getElementById("menuButton");
-  const mobileNav = document.getElementById("mobileNav");
-
-  function closeNavigation() {
-    mobileNav.classList.remove("active");
-    menuButton.setAttribute("aria-expanded", "false");
-    menuButton.setAttribute("aria-label", "Buka navigasi");
+  function showToast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => {
+      toastEl.hidden = true;
+    }, 3200);
   }
 
-  menuButton.addEventListener("click", () => {
-    const open = mobileNav.classList.toggle("active");
-    menuButton.setAttribute("aria-expanded", String(open));
-    menuButton.setAttribute(
-      "aria-label",
-      open ? "Tutup navigasi" : "Buka navigasi",
-    );
-  });
-  mobileNav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", closeNavigation);
-  });
-
-  const themeButton = document.getElementById("themeToggle");
+  /* THEME SWITCHER & MOBILE NAVIGATION */
+  const themeToggle = document.getElementById("themeToggle");
   function setTheme(theme) {
     root.dataset.theme = theme;
-    themeButton.setAttribute(
-      "aria-label",
-      theme === "light" ? "Aktifkan tema gelap" : "Aktifkan tema terang",
-    );
-    themeButton.setAttribute("aria-pressed", String(theme === "dark"));
-    document.querySelector('meta[name="theme-color"]').content =
-      theme === "dark" ? "#241333" : "#ffe000";
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.content = theme === "dark" ? "#11081b" : "#ffe000";
   }
   try {
-    setTheme(localStorage.getItem("tfo-theme") === "dark" ? "dark" : "light");
+    setTheme(localStorage.getItem("tfo-cp-theme") === "dark" ? "dark" : "light");
   } catch {
     setTheme("light");
   }
-  themeButton.addEventListener("click", () => {
-    const theme = root.dataset.theme === "light" ? "dark" : "light";
-    setTheme(theme);
+  themeToggle?.addEventListener("click", () => {
+    const next = root.dataset.theme === "light" ? "dark" : "light";
+    setTheme(next);
     try {
-      localStorage.setItem("tfo-theme", theme);
-    } catch {
-      // The theme still works when storage is unavailable.
-    }
+      localStorage.setItem("tfo-cp-theme", next);
+    } catch {}
   });
 
-  // Each track has two identical groups for a seamless photo loop.
-  document.querySelectorAll(".photo-track").forEach((track) => {
-    const set = track.querySelector(".photo-set");
-    if (!set) return;
-    const clone = set.cloneNode(true);
-    clone.setAttribute("aria-hidden", "true");
-    clone.inert = true;
-    clone.querySelectorAll("img").forEach((image) => {
-      image.alt = "";
+  const menuButton = document.getElementById("menuButton");
+  const mobileNav = document.getElementById("mobileNav");
+  menuButton?.addEventListener("click", () => {
+    const open = mobileNav.classList.toggle("active");
+    menuButton.setAttribute("aria-expanded", String(open));
+  });
+  mobileNav?.querySelectorAll("a").forEach((a) => {
+    a.addEventListener("click", () => {
+      mobileNav.classList.remove("active");
+      menuButton?.setAttribute("aria-expanded", "false");
     });
-    [set, clone].forEach((group) => {
-      group.querySelectorAll("img").forEach((image) => {
-        image.loading = "eager";
-        image.decoding = "async";
-      });
-    });
-    track.append(clone);
   });
 
-  const marquee = document.querySelector(".marquee");
-  if (marquee) {
-    const group = document.createElement("div");
-    group.className = "marquee-group";
-    while (marquee.firstChild) group.append(marquee.firstChild);
-    const clone = group.cloneNode(true);
-    clone.setAttribute("aria-hidden", "true");
-    marquee.append(group, clone);
-  }
+  /* ANNUAL PORTFOLIO YEAR TABS (2026–2023) */
+  const yearTabs = [...document.querySelectorAll("[data-portfolio-year]")];
+  const yearCards = [...document.querySelectorAll("[data-year-card]")];
 
-  // Keep the hero paused and the page locked while ANY dialog remains open.
-  function syncDialogState() {
-    const open = albumDialog.open || photoDialog.open;
-    hero.classList.toggle("dialog-paused", open);
-    if (open && savedBodyOverflow === null) {
-      savedBodyOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-    } else if (!open && savedBodyOverflow !== null) {
-      document.body.style.overflow = savedBodyOverflow;
-      savedBodyOverflow = null;
+  function selectPortfolioYear(targetYear, scrollToSection = false) {
+    yearTabs.forEach((t) => {
+      const isMatch = t.dataset.portfolioYear === targetYear;
+      t.classList.toggle("active", isMatch);
+      t.setAttribute("aria-selected", String(isMatch));
+    });
+    yearCards.forEach((card) => {
+      card.hidden = card.dataset.yearCard !== targetYear;
+    });
+    if (scrollToSection) {
+      document.getElementById("portofolio")?.scrollIntoView({ behavior: "smooth" });
     }
   }
 
-  function openDialog(dialog) {
-    if (!dialog.open) dialog.showModal();
-    syncDialogState();
+  yearTabs.forEach((tab) => {
+    tab.addEventListener("click", () => selectPortfolioYear(tab.dataset.portfolioYear, false));
+  });
+
+  document.querySelectorAll("[data-switch-year]").forEach((btn) => {
+    btn.addEventListener("click", () => selectPortfolioYear(btn.dataset.switchYear, true));
+  });
+
+  /* GALLERY FILTERING & PAGINATION */
+  function syncAvailableGroups() {
+    const yearPool = activeYear === "ALL" ? photos : photos.filter((p) => (p.year || "2026") === activeYear);
+    const availableGroups = new Set(yearPool.map((p) => p.group));
+
+    if (activeGroup !== "ALL" && !availableGroups.has(activeGroup)) {
+      activeGroup = "ALL";
+    }
+
+    groupPills.forEach((pill) => {
+      const grp = pill.dataset.groupFilter || "ALL";
+      const enabled = grp === "ALL" || availableGroups.has(grp);
+      pill.disabled = !enabled;
+      pill.classList.toggle("active", grp === activeGroup);
+    });
   }
 
-  [albumDialog, photoDialog].forEach((dialog) => {
-    dialog.addEventListener("close", syncDialogState);
-    dialog.addEventListener("click", (event) => {
-      if (event.target !== dialog) return;
-      const bounds = dialog.getBoundingClientRect();
-      if (
-        event.clientX < bounds.left ||
-        event.clientX > bounds.right ||
-        event.clientY < bounds.top ||
-        event.clientY > bounds.bottom
-      ) {
-        dialog.close();
+  function populateCategories() {
+    const pool = photos.filter((p) => {
+      const matchYear = activeYear === "ALL" || (p.year || "2026") === activeYear;
+      const matchGroup = activeGroup === "ALL" || p.group === activeGroup;
+      return matchYear && matchGroup;
+    });
+    const categories = [...new Set(pool.map((p) => p.category))];
+    categorySelect.replaceChildren(new Option("Semua Cabang Kegiatan", ""));
+    categories.forEach((cat) => categorySelect.add(new Option(cat, cat)));
+  }
+
+  function renderNextBatch() {
+    const batch = filteredPhotos.slice(renderedCount, renderedCount + PAGE_SIZE);
+    const frag = document.createDocumentFragment();
+
+    batch.forEach((item, offset) => {
+      const idx = renderedCount + offset;
+      const yr = item.year || "2026";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "photo-tile";
+      btn.setAttribute("aria-label", `Perbesar ${item.label}`);
+
+      btn.innerHTML = `
+        <div class="photo-tile-img">
+          <img src="${assetUrl(item.src)}" alt="${item.label}" loading="lazy" decoding="async" />
+          <span class="photo-tile-badge">${yr} · ${item.group}</span>
+        </div>
+        <div class="photo-tile-body">
+          <small>${item.category}</small>
+          <strong>${item.label}</strong>
+        </div>
+      `;
+      btn.addEventListener("click", () => openLightbox(idx));
+      frag.append(btn);
+    });
+
+    photoGrid.append(frag);
+    renderedCount += batch.length;
+    loadMoreBtn.hidden = renderedCount >= filteredPhotos.length;
+    galleryStatus.textContent = `${filteredPhotos.length} foto`;
+
+    if (!filteredPhotos.length) {
+      photoGrid.innerHTML = `<p style="grid-column:1/-1;text-align:center;padding:28px;color:var(--ink-soft);">Tidak ada foto yang cocok dengan filter atau kata kunci Anda.</p>`;
+    }
+  }
+
+  function applyGalleryFilter(resetSelectors = false) {
+    yearPills.forEach((pill) => {
+      pill.classList.toggle("active", (pill.dataset.yearFilter || "ALL") === activeYear);
+    });
+
+    syncAvailableGroups();
+    if (resetSelectors) populateCategories();
+
+    const selectedCat = categorySelect.value;
+    const words = normalize(gallerySearch.value).split(/\s+/).filter(Boolean);
+
+    if (resetFilterBtn) {
+      resetFilterBtn.hidden = activeYear === "ALL" && activeGroup === "ALL" && !selectedCat && words.length === 0;
+    }
+
+    filteredPhotos = photos.filter((item) => {
+      const yr = item.year || "2026";
+      const matchYear = activeYear === "ALL" || yr === activeYear;
+      const matchGroup = activeGroup === "ALL" || item.group === activeGroup;
+      const matchCat = !selectedCat || item.category === selectedCat;
+      const hay = normalize([yr, item.label, item.category, item.group].join(" "));
+      const matchWords = words.every((w) => hay.includes(w));
+      return matchYear && matchGroup && matchCat && matchWords;
+    });
+
+    renderedCount = 0;
+    photoGrid.replaceChildren();
+    renderNextBatch();
+  }
+
+  yearPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      activeYear = pill.dataset.yearFilter || "ALL";
+      activeGroup = "ALL";
+      applyGalleryFilter(true);
+    });
+  });
+
+  groupPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      if (pill.disabled) return;
+      activeGroup = pill.dataset.groupFilter || "ALL";
+      applyGalleryFilter(true);
+    });
+  });
+
+  categorySelect?.addEventListener("change", () => applyGalleryFilter(false));
+  gallerySearch?.addEventListener("input", () => applyGalleryFilter(false));
+  loadMoreBtn?.addEventListener("click", renderNextBatch);
+
+  resetFilterBtn?.addEventListener("click", () => {
+    activeYear = "ALL";
+    activeGroup = "ALL";
+    gallerySearch.value = "";
+    applyGalleryFilter(true);
+  });
+
+  /* JUMP TRIGGERS DARI HERO, LAYANAN & PORTOFOLIO */
+  document.querySelectorAll("[data-jump-year], [data-jump-group], [data-jump-cat]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      e.preventDefault();
+      activeYear = el.dataset.jumpYear || "ALL";
+      activeGroup = el.dataset.jumpGroup || "ALL";
+      gallerySearch.value = "";
+      syncAvailableGroups();
+      populateCategories();
+      if (el.dataset.jumpCat) {
+        categorySelect.value = el.dataset.jumpCat;
       }
+      applyGalleryFilter(false);
+      document.getElementById("galeri")?.scrollIntoView({ behavior: "smooth" });
     });
   });
-  document
-    .getElementById("closeAlbum")
-    .addEventListener("click", () => albumDialog.close());
-  document
-    .getElementById("closePhoto")
-    .addEventListener("click", () => photoDialog.close());
 
-  function renderMore() {
-    const nextPhotos = filteredPhotos.slice(
-      visibleCount,
-      visibleCount + PAGE_SIZE,
-    );
-    const fragment = document.createDocumentFragment();
-    nextPhotos.forEach((item, offset) => {
-      const index = visibleCount + offset;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "album-photo loading";
-      button.setAttribute("aria-label", "Lihat " + item.label);
-      const image = document.createElement("img");
-      image.alt = item.label;
-      image.loading = "lazy";
-      image.decoding = "async";
-      const label = document.createElement("span");
-      label.textContent = item.label;
-
-      const finishLoading = () => button.classList.remove("loading");
-      image.addEventListener("load", finishLoading, { once: true });
-      image.addEventListener(
-        "error",
-        () => {
-          finishLoading();
-          button.classList.add("image-error");
-          label.textContent = item.label + " — Foto tidak dapat dimuat";
-        },
-        { once: true },
-      );
-      image.src = assetUrl(item.src);
-      if (image.complete && image.naturalWidth > 0) finishLoading();
-
-      button.append(image, label);
-      button.addEventListener("click", () => showPhoto(filteredPhotos, index));
-      fragment.append(button);
-    });
-    albumGrid.append(fragment);
-    visibleCount += nextPhotos.length;
-    loadMore.hidden = visibleCount >= filteredPhotos.length;
-    albumEmpty.hidden = filteredPhotos.length > 0;
-    albumCount.textContent = filteredPhotos.length + " foto";
-  }
-
-  function applyFilter() {
-    const keywords = normalize(photoSearch.value).split(/\s+/).filter(Boolean);
-    filteredPhotos = currentPhotos.filter((item) => {
-      const matchesCategory =
-        !categoryFilter.value || item.category === categoryFilter.value;
-      const description = normalize(
-        [item.label, item.title, item.description, item.category, item.group]
-          .filter(Boolean)
-          .join(" "),
-      );
-      return (
-        matchesCategory &&
-        keywords.every((keyword) => description.includes(keyword))
-      );
-    });
-    visibleCount = 0;
-    albumGrid.replaceChildren();
-    renderMore();
-  }
-
-  function openAlbum(name) {
-    currentPhotos = photos.filter((item) => item.group === name);
-    document.getElementById("albumTitle").textContent = name;
-    categoryFilter.replaceChildren(new Option("Semua kegiatan", ""));
-    [...new Set(currentPhotos.map((item) => item.category))].forEach(
-      (category) => {
-        categoryFilter.add(new Option(category, category));
-      },
-    );
-    photoSearch.value = "";
-    const prizes = name === "Pembagian Juara";
-    albumDrive.href = prizes ? DRIVE_PRIZES : DRIVE_DOCUMENTATION[name];
-    albumDrive.textContent = prizes
-      ? "Buka Drive Pembagian Hadiah ↗"
-      : `Dokumentasi ${name} ↗`;
-    applyFilter();
-    openDialog(albumDialog);
-    albumDialog.scrollTop = 0;
-  }
-
-  document.querySelectorAll("[data-album]").forEach((link) => {
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      openAlbum(link.dataset.album);
-    });
-  });
-  categoryFilter.addEventListener("change", applyFilter);
-  photoSearch.addEventListener("input", applyFilter);
-  loadMore.addEventListener("click", renderMore);
-
-  function updatePhoto() {
-    const item = viewerPhotos[photoIndex];
+  /* LIGHTBOX VIEWER */
+  function updateLightbox() {
+    const item = filteredPhotos[currentIndex];
     if (!item) return;
-    fullPhoto.src = assetUrl(item.src);
+    const url = assetUrl(item.src);
+    const yr = item.year || "2026";
+    fullPhoto.src = url;
     fullPhoto.alt = item.label;
-    document.getElementById("photoCaption").textContent =
-      `${item.group} · ${item.label} (${photoIndex + 1}/${viewerPhotos.length})`;
-    const download = document.getElementById("downloadPhoto");
-    download.href = assetUrl(item.src);
-    download.download = item.src.split("/").pop();
-    document.getElementById("prevPhoto").disabled = viewerPhotos.length < 2;
-    document.getElementById("nextPhoto").disabled = viewerPhotos.length < 2;
+    lbTag.textContent = `EDISI ${yr} · ${item.group} · ${item.category.toUpperCase()}`;
+    photoCaption.textContent = `${item.label} (${currentIndex + 1} dari ${filteredPhotos.length})`;
+    downloadPhoto.href = url;
+    downloadPhoto.download = item.src.split("/").pop() || "tenguyun-fest.webp";
   }
 
-  function showPhoto(list, index) {
-    if (!list.length || !list[index]) return;
-    viewerPhotos = list;
-    photoIndex = index;
-    toast.hidden = true;
-    updatePhoto();
-    openDialog(photoDialog);
+  function openLightbox(index) {
+    if (!filteredPhotos.length) return;
+    currentIndex = (index + filteredPhotos.length) % filteredPhotos.length;
+    updateLightbox();
+    if (!photoDialog.open) photoDialog.showModal();
   }
 
-  function stepPhoto(delta) {
-    if (!viewerPhotos.length) return;
-    photoIndex =
-      (photoIndex + delta + viewerPhotos.length) % viewerPhotos.length;
-    updatePhoto();
-  }
-  document
-    .getElementById("prevPhoto")
-    .addEventListener("click", () => stepPhoto(-1));
-  document
-    .getElementById("nextPhoto")
-    .addEventListener("click", () => stepPhoto(1));
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeNavigation();
-    if (!photoDialog.open || event.altKey || event.ctrlKey || event.metaKey)
-      return;
-    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      event.preventDefault();
-      stepPhoto(event.key === "ArrowLeft" ? -1 : 1);
+  document.getElementById("closePhoto")?.addEventListener("click", () => photoDialog.close());
+  document.getElementById("prevPhoto")?.addEventListener("click", () => {
+    currentIndex = (currentIndex - 1 + filteredPhotos.length) % filteredPhotos.length;
+    updateLightbox();
+  });
+  document.getElementById("nextPhoto")?.addEventListener("click", () => {
+    currentIndex = (currentIndex + 1) % filteredPhotos.length;
+    updateLightbox();
+  });
+
+  photoDialog?.addEventListener("click", (e) => {
+    if (e.target === photoDialog) photoDialog.close();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (!photoDialog.open) return;
+    if (e.key === "ArrowLeft") {
+      currentIndex = (currentIndex - 1 + filteredPhotos.length) % filteredPhotos.length;
+      updateLightbox();
+    } else if (e.key === "ArrowRight") {
+      currentIndex = (currentIndex + 1) % filteredPhotos.length;
+      updateLightbox();
     }
   });
 
-  function showToast(message) {
-    clearTimeout(toastTimeout);
-    toast.textContent = message;
-    toast.hidden = false;
-    toastTimeout = setTimeout(() => {
-      toast.hidden = true;
-    }, 4000);
-  }
-
-  async function copyPhotoLink(link) {
-    if (!navigator.clipboard?.writeText) {
-      showToast("Penyalinan tidak tersedia. Gunakan browser dengan HTTPS.");
-      return;
-    }
+  sharePhoto?.addEventListener("click", async () => {
+    const item = filteredPhotos[currentIndex];
+    if (!item) return;
+    const link = new URL(assetUrl(item.src), window.location.href).href;
     try {
       await navigator.clipboard.writeText(link);
-      showToast("Tautan foto berhasil disalin.");
+      showToast("Tautan foto berhasil disalin ke clipboard.");
     } catch {
-      showToast(
-        "Tautan belum tersalin. Izinkan akses clipboard lalu coba lagi.",
-      );
+      showToast("Gagal menyalin tautan otomatis.");
     }
+  });
+
+  /* PARTNERSHIP INQUIRY GENERATOR */
+  const inqType = document.getElementById("inqType");
+  const inqOrg = document.getElementById("inqOrg");
+  const inquiryPreview = document.getElementById("inquiryPreview");
+  const copyInquiryBtn = document.getElementById("copyInquiryBtn");
+
+  function refreshInquiryDraft() {
+    if (!inquiryPreview) return;
+    const typeVal = inqType?.value || "Sponsorship & Brand Activation";
+    const orgVal = (inqOrg?.value || "").trim() || "[Nama Instansi / Brand Anda]";
+    inquiryPreview.textContent =
+      `Halo Tim Tenguyun Fest Organizer (TFO),\n` +
+      `Perkenalkan, kami dari ${orgVal}. Kami tertarik untuk menjajaki kerja sama di bidang "${typeVal}" pada agenda Tenguyun Fest berikutnya di Kabupaten Bulungan.\n` +
+      `Mohon informasi lebih lanjut mengenai proposal kemitraan dan jadwal diskusi. Terima kasih.`;
   }
 
-  sharePhoto.addEventListener("click", async () => {
-    const item = viewerPhotos[photoIndex];
-    if (!item || sharePhoto.disabled) return;
-    const origin =
-      document.querySelector('meta[name="site-url"]')?.content || location.href;
-    const link = new URL(assetUrl(item.src), origin).href;
-    const data = {
-      title: "Tenguyun Fest 2026 — " + item.label,
-      text: item.group + " · " + item.label,
-      url: link,
-    };
-    sharePhoto.disabled = true;
+  inqType?.addEventListener("change", refreshInquiryDraft);
+  inqOrg?.addEventListener("input", refreshInquiryDraft);
+  refreshInquiryDraft();
+
+  copyInquiryBtn?.addEventListener("click", async () => {
     try {
-      if (
-        typeof navigator.share === "function" &&
-        (!navigator.canShare || navigator.canShare(data))
-      ) {
-        try {
-          await navigator.share(data);
-          showToast("Foto berhasil dibagikan.");
-        } catch (error) {
-          if (error.name !== "AbortError") await copyPhotoLink(link);
-        }
-      } else {
-        await copyPhotoLink(link);
-      }
-    } finally {
-      sharePhoto.disabled = false;
+      await navigator.clipboard.writeText(inquiryPreview.textContent);
+      showToast("Draf pesan pengajuan kolaborasi berhasil disalin!");
+    } catch {
+      showToast("Silakan salin teks draf secara manual.");
     }
   });
-  photoDialog.addEventListener("close", () => {
-    toast.hidden = true;
-    clearTimeout(toastTimeout);
-  });
 
-  // Make existing highlight cards keyboard-accessible lightbox triggers.
-  const highlightCards = [...document.querySelectorAll(".gallery-item")];
-  const findPhoto = (element) =>
-    photos.find(
-      (item) =>
-        item.src ===
-        element.querySelector("img").getAttribute("src").replace(/^\.\//, ""),
-    );
-  const highlights = highlightCards.map(findPhoto).filter(Boolean);
-  highlightCards.forEach((element) => {
-    const item = findPhoto(element);
-    if (!item) return;
-    element.tabIndex = 0;
-    element.setAttribute("role", "button");
-    element.setAttribute(
-      "aria-label",
-      "Perbesar foto " + element.querySelector("figcaption").textContent,
-    );
-    const hint = document.createElement("span");
-    hint.textContent = "Lihat foto ↗";
-    element.querySelector("figcaption").append(hint);
-    const open = () => showPhoto(highlights, highlights.indexOf(item));
-    element.addEventListener("click", open);
-    element.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        open();
-      }
-    });
-  });
-
-  // Floating button appears only after scrolling beyond 300px.
+  /* BACK TO TOP & SCROLLSPY */
   const backToTop = document.getElementById("backToTop");
-  function updateBackToTop() {
-    backToTop.hidden = window.scrollY <= 300;
-  }
-  window.addEventListener("scroll", updateBackToTop, { passive: true });
-  updateBackToTop();
-  backToTop.addEventListener("click", () => {
-    window.scrollTo({
-      top: 0,
-      behavior: reducedMotion.matches ? "auto" : "smooth",
-    });
-  });
+  window.addEventListener("scroll", () => {
+    if (backToTop) backToTop.hidden = window.scrollY <= 320;
+  }, { passive: true });
+  backToTop?.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 
-  // Count each metric once, when the group enters the viewport.
-  const metrics = document.querySelector(".hero-metrics");
-  const counters = [...metrics.querySelectorAll("strong")];
-  function animateCounter(element) {
-    const target = Number(element.dataset.countTarget);
-    if (reducedMotion.matches) {
-      element.textContent = String(target);
-      return;
-    }
-    const started = performance.now();
-    const duration = 1200;
-    function tick(now) {
-      const progress = Math.min((now - started) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      element.textContent = String(Math.round(target * eased));
-      if (progress < 1) requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
-  }
-  if ("IntersectionObserver" in window && !reducedMotion.matches) {
-    counters.forEach((element) => {
-      element.dataset.countTarget = element.textContent.trim();
-      element.setAttribute("aria-label", element.textContent.trim());
-      element.textContent = "0";
-    });
-    const counterObserver = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        counterObserver.disconnect();
-        counters.forEach(animateCounter);
-      },
-      { threshold: 0.2 },
-    );
-    counterObserver.observe(metrics);
-  }
+  const navLinks = [...document.querySelectorAll(".desktop-nav a, .mobile-nav a")];
+  const sections = [...new Set(navLinks.map((l) => document.querySelector(l.getAttribute("href"))))].filter(Boolean);
 
-  // Scrollspy follows visible sections for both navigation layouts.
-  const navigationLinks = [
-    ...document.querySelectorAll(".desktop-nav a, .mobile-nav a"),
-  ];
-  const sections = [
-    ...new Set(
-      navigationLinks.map((link) =>
-        document.querySelector(link.getAttribute("href")),
-      ),
-    ),
-  ].filter(Boolean);
-  function setActiveSection(id) {
-    navigationLinks.forEach((link) => {
-      const active = link.getAttribute("href") === "#" + id;
-      link.classList.toggle("active", active);
-      if (active) link.setAttribute("aria-current", "location");
-      else link.removeAttribute("aria-current");
-    });
-  }
   if ("IntersectionObserver" in window) {
-    const visibleSections = new Set();
-    const sectionObserver = new IntersectionObserver(
+    const visible = new Set();
+    const obs = new IntersectionObserver(
       (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) visibleSections.add(entry.target);
-          else visibleSections.delete(entry.target);
+        entries.forEach((en) => {
+          if (en.isIntersecting) visible.add(en.target);
+          else visible.delete(en.target);
         });
-        const active = [...visibleSections].sort(
-          (a, b) =>
-            Math.abs(a.getBoundingClientRect().top - 100) -
-            Math.abs(b.getBoundingClientRect().top - 100),
+        const active = [...visible].sort(
+          (a, b) => Math.abs(a.getBoundingClientRect().top - 90) - Math.abs(b.getBoundingClientRect().top - 90),
         )[0];
-        setActiveSection(active?.id || "");
+        navLinks.forEach((l) => {
+          l.classList.toggle("active", active && l.getAttribute("href") === `#${active.id}`);
+        });
       },
-      { rootMargin: "-84px 0px -45% 0px", threshold: [0, 0.1, 0.35, 0.6] },
+      { rootMargin: "-80px 0px -45% 0px", threshold: [0, 0.15, 0.4] },
     );
-    sections.forEach((section) => sectionObserver.observe(section));
+    sections.forEach((s) => obs.observe(s));
   }
+
+  applyGalleryFilter(true);
 })();
